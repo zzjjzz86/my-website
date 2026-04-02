@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>愤怒的小鸟 - 经典音乐增强版</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&display=swap');
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: #000;
+            font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            touch-action: none;
+        }
+        #game-container {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+            overflow: hidden;
+            background: linear-gradient(to bottom, #4facfe 0%, #00f2fe 100%);
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 16px;
+            padding: 15px 25px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.1);
+        }
+        .ui-layer {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            pointer-events: none;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            z-index: 10;
+        }
+        .game-font {
+            font-family: 'ZCOOL KuaiLe', cursive;
+            text-shadow: 3px 3px 0px rgba(0,0,0,0.2);
+        }
+        .controls {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            display: flex;
+            gap: 10px;
+            z-index: 10;
+        }
+        button {
+            background: #ff4757;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 50px;
+            font-weight: bold;
+            font-size: 1rem;
+            cursor: pointer;
+            pointer-events: auto;
+            transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            box-shadow: 0 4px 0 #c23616;
+        }
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 0 #c23616;
+            background: #ff6b81;
+        }
+        button:active {
+            transform: translateY(2px);
+            box-shadow: 0 0px 0 #c23616;
+        }
+        .btn-green {
+            background: #2ecc71;
+            box-shadow: 0 4px 0 #27ae60;
+        }
+        .btn-green:hover {
+            background: #27ae60;
+            box-shadow: 0 6px 0 #1e8449;
+        }
+        #message-box {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 350px;
+            display: none;
+            z-index: 100;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div class="ui-layer glass-panel">
+        <h1 class="text-2xl game-font">愤怒的小鸟</h1>
+        <div class="flex justify-between items-center gap-6">
+            <div>
+                <p class="text-xs opacity-80 uppercase tracking-wider">得分</p>
+                <p class="text-xl font-bold" id="score">0</p>
+            </div>
+            <div class="text-right">
+                <p class="text-xs opacity-80 uppercase tracking-wider">剩余机会</p>
+                <p class="text-xl font-bold"><span id="birds-count">3</span> / 3</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="controls">
+        <button onclick="toggleBGM()" id="bgm-toggle">🎵 音乐: 关</button>
+        <button onclick="toggleFullscreen()" class="btn-green">全屏</button>
+        <button onclick="resetLevel()">重置</button>
+        <button onclick="nextLevel()" id="next-btn" style="display:none;" class="btn-green">下一关</button>
+    </div>
+
+    <div id="message-box" class="glass-panel text-center text-white">
+        <h2 id="msg-title" class="text-4xl game-font mb-4 text-yellow-300">关卡完成!</h2>
+        <p id="msg-text" class="mb-8 text-lg">你消灭了所有的猪！</p>
+        <button id="msg-btn" class="w-full btn-green" onclick="hideMessage();">继续游戏</button>
+    </div>
+</div>
+
+<script>
+    const { Engine, Render, Runner, World, Bodies, Mouse, MouseConstraint, Constraint, Composite, Events, Vector } = Matter;
+
+    const ASSETS = {
+        bird: `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60" viewBox="0 0 60 60"><defs><radialGradient id="birdGrad" cx="50%" cy="50%" r="50%" fx="35%" fy="35%"><stop offset="0%" style="stop-color:%23ff4d4d" /><stop offset="100%" style="stop-color:%23b30000" /></radialGradient></defs><path d="M5 30 L0 25 L0 35 Z" fill="black" /><path d="M30 10 Q25 0 20 5 Q15 0 10 10" fill="none" stroke="%23b30000" stroke-width="6" stroke-linecap="round" /><circle cx="30" cy="30" r="25" fill="url(%23birdGrad)" stroke="%23800000" stroke-width="1.5" /><path d="M12 40 Q30 55 48 40" fill="%23ffd9b3" opacity="0.6" /><circle cx="22" cy="25" r="5" fill="white" stroke="black" stroke-width="0.5" /><circle cx="22" cy="25" r="2" fill="black" /><circle cx="38" cy="25" r="5" fill="white" stroke="black" stroke-width="0.5" /><circle cx="38" cy="25" r="2" fill="black" /><path d="M15 20 L28 24" stroke="black" stroke-width="4" stroke-linecap="round" /><path d="M45 20 L32 24" stroke="black" stroke-width="4" stroke-linecap="round" /><path d="M28 32 L42 35 L28 38 Z" fill="%23ffcc00" stroke="%23e6b800" stroke-width="1" /><path d="M28 32 L38 32 L28 35 Z" fill="%23ffd633" /></svg>`,
+        pig: `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60" viewBox="0 0 60 60"><defs><radialGradient id="pigGrad" cx="50%" cy="50%" r="50%" fx="40%" fy="40%"><stop offset="0%" style="stop-color:%23a3e635" /><stop offset="100%" style="stop-color:%234d7c0f" /></radialGradient></defs><circle cx="15" cy="15" r="6" fill="%234d7c0f" /><circle cx="45" cy="15" r="6" fill="%234d7c0f" /><circle cx="30" cy="30" r="25" fill="url(%23pigGrad)" stroke="%23365314" stroke-width="1.5" /><circle cx="20" cy="25" r="4.5" fill="white" /><circle cx="20" cy="25" r="1.5" fill="black" /><circle cx="40" cy="25" r="4.5" fill="white" /><circle cx="40" cy="25" r="1.5" fill="black"/><ellipse cx="30" cy="38" rx="10" ry="7" fill="%23bef264" stroke="%23365314" stroke-width="1" /><circle cx="26" cy="38" r="2" fill="%23365314" /><circle cx="34" cy="38" r="2" fill="%23365314" /></svg>`,
+        slingshot: `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="60" height="120" viewBox="0 0 60 120"><path d="M25 120 L25 60 L10 20 M35 120 L35 60 L50 20" stroke="%235d4037" stroke-width="12" fill="none" stroke-linecap="round"/><path d="M25 60 L35 60" stroke="%233e2723" stroke-width="8"/><circle cx="30" cy="115" r="10" fill="%233e2723" opacity="0.2"/></svg>`
+    };
+
+    // --- 音频系统 ---
+    let audioCtx = null;
+    let isBGMPlaying = false;
+    let bgmTimer = null;
+
+    function initAudio() {
+        if (audioCtx) return;
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (isBGMPlaying) startBGM();
+    }
+
+    function toggleBGM() {
+        isBGMPlaying = !isBGMPlaying;
+        document.getElementById('bgm-toggle').innerText = isBGMPlaying ? "🎵 音乐: 开" : "🎵 音乐: 关";
+        if (isBGMPlaying) {
+            initAudio();
+            if (audioCtx) startBGM();
+        } else {
+            stopBGM();
+        }
+    }
+
+    function stopBGM() {
+        if (bgmTimer) clearTimeout(bgmTimer);
+    }
+
+    // 简易音乐合成器：播放一段旋律
+    function startBGM() {
+        if (!isBGMPlaying || !audioCtx) return;
+        
+        // 经典调皮旋律频率表
+        const melody = [
+            261.63, 329.63, 392.00, 329.63, // C4, E4, G4, E4
+            261.63, 329.63, 392.00, 0,
+            293.66, 349.23, 440.00, 349.23, // D4, F4, A4, F4
+            293.66, 349.23, 440.00, 0
+        ];
+        
+        let step = 0;
+        const playStep = () => {
+            if (!isBGMPlaying) return;
+            const freq = melody[step % melody.length];
+            if (freq > 0) {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                // 使用方形波模拟卡通音质
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                gain.gain.setValueAtTime(0.05, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.2);
+            }
+            
+            // 伴奏低音
+            if (step % 2 === 0) {
+                const bass = audioCtx.createOscillator();
+                const bassGain = audioCtx.createGain();
+                bass.type = 'triangle';
+                bass.frequency.setValueAtTime(step % 4 === 0 ? 130.81 : 98.00, audioCtx.currentTime);
+                bassGain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+                bassGain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.2);
+                bass.connect(bassGain);
+                bassGain.connect(audioCtx.destination);
+                bass.start();
+                bass.stop(audioCtx.currentTime + 0.2);
+            }
+
+            step++;
+            bgmTimer = setTimeout(playStep, 200);
+        };
+        
+        stopBGM();
+        playStep();
+    }
+
+    function playSound(type) {
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        switch(type) {
+            case 'launch':
+                osc.frequency.setValueAtTime(200, now);
+                osc.frequency.exponentialRampToValueAtTime(800, now + 0.1);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+                osc.start(now); osc.stop(now + 0.2);
+                break;
+            case 'hit':
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(100, now);
+                gain.gain.setValueAtTime(0.3, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                osc.start(now); osc.stop(now + 0.1);
+                break;
+            case 'pig_pop':
+                osc.frequency.setValueAtTime(500, now);
+                osc.frequency.exponentialRampToValueAtTime(1000, now + 0.05);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                osc.start(now); osc.stop(now + 0.1);
+                break;
+        }
+    }
+
+    // --- 游戏逻辑 ---
+    let engine, render, runner, world;
+    let bird, slingshot, mouseConstraint;
+    let ground, platform;
+    let pigs = [];
+    let blocks = [];
+    let score = 0, currentLevel = 1, birdsRemaining = 3; 
+    let isFlying = false, isFiring = false, gameOver = false, resetTimer = null;
+
+    let SLINGSHOT_POS = { x: 180, y: 0 }; 
+    const MAX_STRETCH = 110; 
+
+    const woodOptions = {
+        label: 'wood',
+        friction: 0.8,
+        frictionStatic: 2,
+        restitution: 0.15,
+        isSleeping: true,
+        render: { fillStyle: '#e1b382', strokeStyle: '#2d1b0d', lineWidth: 2 }
+    };
+
+    function init() {
+        engine = Engine.create({ enableSleeping: true, positionIterations: 12, velocityIterations: 12 });
+        world = engine.world;
+
+        const canvasWidth = window.innerWidth;
+        const canvasHeight = window.innerHeight;
+
+        SLINGSHOT_POS.y = canvasHeight - 200;
+
+        render = Render.create({
+            element: document.getElementById('game-container'),
+            engine: engine,
+            options: {
+                width: canvasWidth,
+                height: canvasHeight,
+                wireframes: false,
+                background: 'transparent'
+            }
+        });
+
+        Render.run(render);
+        runner = Runner.create();
+        Runner.run(runner, engine);
+
+        createStaticWorld(canvasWidth, canvasHeight);
+        setupLevel(currentLevel);
+        setupControls();
+        
+        // 任何交互激活音频
+        window.addEventListener('mousedown', initAudio, { once: true });
+        window.addEventListener('touchstart', initAudio, { once: true });
+
+        Events.on(engine, 'collisionStart', event => {
+            event.pairs.forEach(pair => handleCollision(pair.bodyA, pair.bodyB));
+        });
+
+        Events.on(render, 'afterRender', () => {
+            const ctx = render.context;
+            drawEnvironment(ctx);
+            drawSlingshotBands(ctx, true);
+            drawTrajectory(ctx);
+            drawSlingshotBands(ctx, false);
+        });
+
+        Events.on(engine, 'afterUpdate', () => {
+            if (gameOver) return;
+            
+            if (isFiring && bird && bird.position.x > SLINGSHOT_POS.x - 5) {
+                slingshot.bodyB = null;
+                isFiring = false; isFlying = true;
+                playSound('launch');
+            }
+
+            if (!isFlying && !isFiring && bird && mouseConstraint.mouse.button !== -1) {
+                const pos = bird.position;
+                const dist = Vector.magnitude(Vector.sub(pos, SLINGSHOT_POS));
+                if (pos.x > SLINGSHOT_POS.x + 10) Matter.Body.setPosition(bird, { x: SLINGSHOT_POS.x + 10, y: pos.y });
+                if (dist > MAX_STRETCH) {
+                    const angle = Math.atan2(pos.y - SLINGSHOT_POS.y, pos.x - SLINGSHOT_POS.x);
+                    Matter.Body.setPosition(bird, {
+                        x: SLINGSHOT_POS.x + Math.cos(angle) * MAX_STRETCH,
+                        y: SLINGSHOT_POS.y + Math.sin(angle) * MAX_STRETCH
+                    });
+                }
+            }
+
+            if (isFlying && bird) {
+                const outOfBounds = bird.position.y > render.options.height || bird.position.x > render.options.width || bird.position.x < 0;
+                const stopped = bird.speed < 0.25;
+
+                if (outOfBounds || stopped) {
+                    isFlying = false;
+                    if (resetTimer) clearTimeout(resetTimer);
+                    resetTimer = setTimeout(() => {
+                        if (pigs.length > 0) {
+                            if (birdsRemaining > 0) {
+                                resetBird();
+                            } else {
+                                setTimeout(() => {
+                                    if (pigs.length > 0) checkLoseCondition();
+                                }, 1000);
+                            }
+                        }
+                    }, 1000);
+                }
+            }
+            
+            pigs = pigs.filter(pig => {
+                if (pig.position.y > render.options.height + 100 || pig.position.x > render.options.width + 100) {
+                    World.remove(world, pig);
+                    updateScore(500); playSound('pig_pop');
+                    checkWinCondition(); return false;
+                }
+                return true;
+            });
+
+            blocks = blocks.filter(block => {
+                const outOfBounds = block.position.y > render.options.height + 100 || block.position.x > render.options.width + 100 || block.position.x < -100;
+                const isFallen = block.position.y > render.options.height - 85 && block.speed < 0.15;
+                if (outOfBounds || isFallen) {
+                    World.remove(world, block);
+                    if (isFallen) updateScore(50);
+                    return false;
+                }
+                return true;
+            });
+        });
+    }
+
+    function toggleFullscreen() {
+        if (!document.fullscreenElement) {
+            document.documentElement.requestFullscreen();
+        } else {
+            document.exitFullscreen();
+        }
+    }
+
+    function drawEnvironment(ctx) {
+        const w = render.options.width;
+        const h = render.options.height;
+        ctx.fillStyle = "rgba(46, 204, 113, 0.3)";
+        ctx.beginPath(); ctx.moveTo(0, h - 40); ctx.quadraticCurveTo(w * 0.2, h - 200, w * 0.4, h - 40); ctx.quadraticCurveTo(w * 0.7, h - 250, w, h - 40); ctx.fill();
+        ctx.fillStyle = "rgba(255, 255, 255, 0.6)";
+        const drawCloud = (x, y, s) => {
+            ctx.beginPath(); ctx.arc(x, y, 20 * s, 0, Math.PI * 2); ctx.arc(x + 20 * s, y - 10 * s, 25 * s, 0, Math.PI * 2); ctx.arc(x + 45 * s, y, 20 * s, 0, Math.PI * 2); ctx.fill();
+        };
+        drawCloud(200, 100, 1); drawCloud(w - 300, 150, 1.2); drawCloud(w * 0.5, 80, 0.8);
+        ctx.fillStyle = "rgba(39, 174, 96, 0.5)";
+        for(let i = 0; i < w; i += 80) {
+            ctx.beginPath(); ctx.moveTo(i, h - 40); ctx.lineTo(i + 15, h - 60); ctx.lineTo(i + 30, h - 40); ctx.fill();
+        }
+    }
+
+    function drawSlingshotBands(ctx, back) {
+        if ((!isFlying || isFiring) && bird && slingshot.bodyB) {
+            ctx.beginPath(); ctx.strokeStyle = "#301d14"; ctx.lineWidth = 6; ctx.lineCap = "round";
+            const forkLeft = { x: SLINGSHOT_POS.x - 20, y: SLINGSHOT_POS.y - 30 };
+            const forkRight = { x: SLINGSHOT_POS.x + 20, y: SLINGSHOT_POS.y - 30 };
+            if (back) ctx.moveTo(forkRight.x, forkRight.y); else ctx.moveTo(forkLeft.x, forkLeft.y);
+            ctx.lineTo(bird.position.x, bird.position.y); ctx.stroke();
+            ctx.beginPath(); ctx.fillStyle = "#3e2723"; ctx.arc(bird.position.x, bird.position.y, 8, 0, Math.PI * 2); ctx.fill();
+        }
+    }
+
+    function drawTrajectory(ctx) {
+        if (!isFlying && !isFiring && bird && mouseConstraint.mouse.button !== -1) {
+            const pos = bird.position;
+            const force = Vector.sub(SLINGSHOT_POS, pos);
+            const strength = 0.12; 
+            let pX = pos.x, pY = pos.y, vX = force.x * strength, vY = force.y * strength;
+            ctx.beginPath(); ctx.fillStyle = "rgba(255, 255, 255, 0.6)";
+            for (let i = 0; i < 18; i++) { 
+                vY += engine.gravity.y * engine.gravity.scale * 20; pX += vX * 1.5; pY += vY * 1.5;
+                if (i % 2 === 0) { ctx.beginPath(); ctx.arc(pX, pY, 3 - i * 0.1, 0, Math.PI * 2); ctx.fill(); }
+                if (pY > render.options.height - 40) break;
+            }
+        }
+    }
+
+    function createStaticWorld(width, height) {
+        ground = Bodies.rectangle(width/2, height - 20, width, 40, { isStatic: true, friction: 1, label: 'ground', render: { fillStyle: '#27ae60' } });
+        platform = Bodies.rectangle(SLINGSHOT_POS.x, height - 100, 60, 160, { isStatic: true, isSensor: true, render: { sprite: { texture: ASSETS.slingshot, yOffset: 0.12 } } });
+        World.add(world, [ground, platform]);
+    }
+
+    function setupLevel(level) {
+        blocks.forEach(b => World.remove(world, b));
+        pigs.forEach(p => World.remove(world, p));
+        if (bird) World.remove(world, bird);
+        blocks = []; pigs = []; gameOver = false; birdsRemaining = 3; updateBirdsUI();
+        const width = render.options.width, height = render.options.height, groundLevel = height - 40;
+        const towerX = width > 1000 ? width - 400 : width - 250;
+        if (level === 1) { createTower(towerX, groundLevel, 3, 2); createPig(towerX, groundLevel - 150); }
+        else if (level === 2) { createTower(towerX - 150, groundLevel, 4, 2); createTower(towerX + 150, groundLevel, 2, 2); createPig(towerX - 150, groundLevel - 250); createPig(towerX + 150, groundLevel - 150); }
+        else { createTower(towerX - 200, groundLevel, 5, 2); createTower(towerX, groundLevel, 4, 3); createTower(towerX + 200, groundLevel, 3, 2); createPig(towerX - 200, groundLevel - 300); createPig(towerX, groundLevel - 200); createPig(towerX + 200, groundLevel - 150); }
+        resetBird();
+    }
+
+    function createTower(x, groundY, layers, width) {
+        const blockW = 40, blockH = 80, beamH = 20, spacing = 95;
+        for (let l = 0; l < layers; l++) {
+            const currentFloorY = groundY - (l * (blockH + beamH));
+            for (let w = 0; w < width; w++) {
+                const blockX = x + (w - (width-1)/2) * spacing;
+                const block = Bodies.rectangle(blockX, currentFloorY - blockH/2, blockW, blockH, { ...woodOptions });
+                blocks.push(block); World.add(world, block);
+            }
+            const beamW = (width - 1) * spacing + blockW + 30;
+            const beam = Bodies.rectangle(x, currentFloorY - blockH - beamH/2, beamW, beamH, { ...woodOptions, render: { ...woodOptions.render, fillStyle: '#d4a373' } });
+            blocks.push(beam); World.add(world, beam);
+        }
+    }
+
+    function createPig(x, y) {
+        const pig = Bodies.circle(x, y, 22, { label: 'pig', restitution: 0.5, isSleeping: true, render: { sprite: { texture: ASSETS.pig, xScale: 1.2, yScale: 1.2 } } });
+        pigs.push(pig); World.add(world, pig);
+    }
+
+    function resetBird() {
+        if (bird) World.remove(world, bird);
+        if (slingshot) World.remove(world, slingshot);
+        bird = Bodies.circle(SLINGSHOT_POS.x, SLINGSHOT_POS.y, 20, { mass: 5, restitution: 0.5, frictionAir: 0.01, render: { sprite: { texture: ASSETS.bird, xScale: 1.15, yScale: 1.15 } } });
+        slingshot = Constraint.create({ pointA: { x: SLINGSHOT_POS.x, y: SLINGSHOT_POS.y }, bodyB: bird, stiffness: 0.15, damping: 0.1, length: 0, render: { visible: false } }); 
+        isFlying = false; isFiring = false; World.add(world, [bird, slingshot]);
+    }
+
+    function setupControls() {
+        const mouse = Mouse.create(render.canvas);
+        mouseConstraint = MouseConstraint.create(engine, { mouse: mouse, constraint: { stiffness: 0.2, render: { visible: false } } });
+        World.add(world, mouseConstraint);
+        Events.on(mouseConstraint, 'enddrag', function(e) {
+            if (e.body === bird && !isFlying && !isFiring && !gameOver) {
+                const dist = Vector.magnitude(Vector.sub(bird.position, SLINGSHOT_POS));
+                if (dist > 30 && bird.position.x < SLINGSHOT_POS.x + 5) {
+                    isFiring = true; birdsRemaining--; updateBirdsUI();
+                    // 如果音乐没开，发射时自动提示开启 (可选)
+                } else {
+                    Matter.Body.setPosition(bird, SLINGSHOT_POS); Matter.Body.setVelocity(bird, { x: 0, y: 0 });
+                }
+            }
+        });
+    }
+
+    function handleCollision(bodyA, bodyB) {
+        const speed = Math.sqrt(Math.pow(bodyA.velocity.x, 2) + Math.pow(bodyA.velocity.y, 2)) + Math.sqrt(Math.pow(bodyB.velocity.x, 2) + Math.pow(bodyB.velocity.y, 2));
+        if (speed > 2.5) {
+            if (bodyA.label !== 'wood' && bodyB.label !== 'wood') playSound('hit');
+        }
+        const isPigA = bodyA.label === 'pig'; const isPigB = bodyB.label === 'pig';
+        const isWoodA = bodyA.label === 'wood'; const isWoodB = bodyB.label === 'wood';
+        const isGroundA = bodyA.label === 'ground'; const isGroundB = bodyB.label === 'ground';
+        if ((isPigA && isGroundB) || (isPigB && isGroundA)) {
+            const pig = isPigA ? bodyA : bodyB;
+            setTimeout(() => { removePig(pig); }, 50);
+        }
+        if ((isWoodA && isGroundB) || (isWoodB && isGroundA)) {
+            const wood = isWoodA ? bodyA : bodyB;
+            if (speed > 1.5) setTimeout(() => { removeWood(wood); }, 300);
+        }
+    }
+
+    function removePig(pig) {
+        if (pigs.includes(pig)) {
+            World.remove(world, pig);
+            pigs = pigs.filter(p => p !== pig);
+            updateScore(1000); playSound('pig_pop');
+            checkWinCondition();
+        }
+    }
+
+    function removeWood(wood) {
+        if (blocks.includes(wood)) {
+            World.remove(world, wood);
+            blocks = blocks.filter(b => b !== wood);
+            updateScore(100); 
+        }
+    }
+
+    function updateScore(points) { score += points; document.getElementById('score').innerText = score; }
+    function updateBirdsUI() { document.getElementById('birds-count').innerText = birdsRemaining; }
+
+    function checkWinCondition() {
+        if (pigs.length === 0 && !gameOver) {
+            gameOver = true;
+            setTimeout(() => { showMessage("太棒了!", `通关第 ${currentLevel} 关！`, () => { nextLevel(); }); }, 500);
+        }
+    }
+
+    function checkLoseCondition() {
+        if (pigs.length > 0 && birdsRemaining === 0 && !gameOver && !isFlying && !isFiring) {
+            gameOver = true;
+            showMessage("挑战失败", "再试一次吧！", () => { resetLevel(); }, "重试关卡");
+        }
+    }
+
+    function showMessage(title, text, callback, btnLabel = "下一关") {
+        document.getElementById('msg-title').innerText = title;
+        document.getElementById('msg-text').innerText = text;
+        const btn = document.getElementById('msg-btn');
+        btn.innerText = btnLabel; btn.onclick = () => { hideMessage(); callback(); };
+        document.getElementById('message-box').style.display = 'block';
+    }
+
+    function hideMessage() { document.getElementById('message-box').style.display = 'none'; }
+    function resetLevel() { setupLevel(currentLevel); }
+    function nextLevel() { currentLevel++; if (currentLevel > 3) currentLevel = 1; setupLevel(currentLevel); }
+
+    window.addEventListener('resize', () => { location.reload(); });
+    window.onload = init;
+</script>
+</body>
+</html>
